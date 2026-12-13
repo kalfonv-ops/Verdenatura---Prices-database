@@ -1,387 +1,166 @@
-2026-12-13T17:37:03.1984776Z ##[group]Run python - <<'PYEOF'
-2026-12-13T17:37:03.1985690Z [36;1mpython - <<'PYEOF'[0m
-2026-12-13T17:37:03.1986224Z [36;1m"""probe2 — Verdnatura : paramètres de Orders/filter + détail d'une commande. LECTURE SEULE."""[0m
-2026-12-13T17:37:03.1986665Z [36;1mimport json[0m
-2026-12-13T17:37:03.1986914Z [36;1mimport os[0m
-2026-12-13T17:37:03.1987177Z [36;1mimport sys[0m
-2026-12-13T17:37:03.1987465Z [36;1mfrom datetime import datetime, timedelta, timezone[0m
-2026-12-13T17:37:03.1987749Z [36;1m[0m
-2026-12-13T17:37:03.1988126Z [36;1mimport requests[0m
-2026-12-13T17:37:03.1988357Z [36;1m[0m
-2026-12-13T17:37:03.1988692Z [36;1mBASE = "https://shop.verdnatura.es/api"[0m
-2026-12-13T17:37:03.1989190Z [36;1mKNOWN_ID = os.environ.get("KNOWN_ORDER_ID", "13872507")[0m
-2026-12-13T17:37:03.1989523Z [36;1m[0m
-2026-12-13T17:37:03.1989762Z [36;1m[0m
-2026-12-13T17:37:03.1990005Z [36;1mdef login():[0m
-2026-12-13T17:37:03.1990383Z [36;1m    u, p = os.environ.get("VERDNATURA_USER", ""), os.environ.get("VERDNATURA_PASS", "")[0m
-2026-12-13T17:37:03.1990974Z [36;1m    r = requests.post(f"{BASE}/Accounts/login", json={"user": u, "password": p}, timeout=20)[0m
-2026-12-13T17:37:03.1991384Z [36;1m    if r.status_code != 200:[0m
-2026-12-13T17:37:03.1991858Z [36;1m        sys.exit(f"Login {r.status_code}")[0m
-2026-12-13T17:37:03.1992190Z [36;1m    return r.json().get("token")[0m
-2026-12-13T17:37:03.1992480Z [36;1m[0m
-2026-12-13T17:37:03.1992677Z [36;1m[0m
-2026-12-13T17:37:03.1992895Z [36;1mdef short(v, n=80):[0m
-2026-12-13T17:37:03.1993211Z [36;1m    s = json.dumps(v, ensure_ascii=False, default=str)[0m
-2026-12-13T17:37:03.1993562Z [36;1m    return s if len(s) <= n else s[:n] + "…"[0m
-2026-12-13T17:37:03.1993844Z [36;1m[0m
-2026-12-13T17:37:03.1994084Z [36;1m[0m
-2026-12-13T17:37:03.1994342Z [36;1mdef describe(data, indent="      "):[0m
-2026-12-13T17:37:03.1994625Z [36;1m    if isinstance(data, list):[0m
-2026-12-13T17:37:03.1994951Z [36;1m        print(f"{indent}liste de {len(data)} éléments")[0m
-2026-12-13T17:37:03.1995288Z [36;1m        if data and isinstance(data[0], dict):[0m
-2026-12-13T17:37:03.1995673Z [36;1m            for k, v in list(data[0].items())[:30]:[0m
-2026-12-13T17:37:03.1996012Z [36;1m                print(f"{indent}  · {k} = {short(v)}")[0m
-2026-12-13T17:37:03.1996299Z [36;1m        elif data:[0m
-2026-12-13T17:37:03.1996631Z [36;1m            print(f"{indent}  premier : {short(data[0], 150)}")[0m
-2026-12-13T17:37:03.1996945Z [36;1m    elif isinstance(data, dict):[0m
-2026-12-13T17:37:03.1997227Z [36;1m        for k, v in list(data.items())[:30]:[0m
-2026-12-13T17:37:03.1997552Z [36;1m            print(f"{indent}· {k} = {short(v)}")[0m
-2026-12-13T17:37:03.1997866Z [36;1m    else:[0m
-2026-12-13T17:37:03.1998132Z [36;1m        print(f"{indent}valeur : {short(data, 150)}")[0m
-2026-12-13T17:37:03.1998408Z [36;1m[0m
-2026-12-13T17:37:03.1998596Z [36;1m[0m
-2026-12-13T17:37:03.1998853Z [36;1mdef enc(params):[0m
-2026-12-13T17:37:03.1999107Z [36;1m    if not params:[0m
-2026-12-13T17:37:03.1999362Z [36;1m        return None[0m
-2026-12-13T17:37:03.1999730Z [36;1m    return {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}[0m
-2026-12-13T17:37:03.2000123Z [36;1m[0m
-2026-12-13T17:37:03.2000325Z [36;1m[0m
-2026-12-13T17:37:03.2000556Z [36;1mdef get(s, path, params=None):[0m
-2026-12-13T17:37:03.2000823Z [36;1m    try:[0m
-2026-12-13T17:37:03.2001130Z [36;1m        r = s.get(f"{BASE}/{path}", params=enc(params), timeout=30)[0m
-2026-12-13T17:37:03.2001466Z [36;1m    except Exception as e:[0m
-2026-12-13T17:37:03.2002034Z [36;1m        print(f"  ✗ réseau {path}: {e}")[0m
-2026-12-13T17:37:03.2002338Z [36;1m        return None, None[0m
-2026-12-13T17:37:03.2002716Z [36;1m    icon = {200: "✅", 400: "🟡", 401: "🔒", 403: "🔒", 404: "✗"}.get(r.status_code, "⚠️")[0m
-2026-12-13T17:37:03.2003091Z [36;1m    p = f"  {short(params, 110)}" if params else ""[0m
-2026-12-13T17:37:03.2003434Z [36;1m    print(f"  {icon} {r.status_code} GET /api/{path}{p}")[0m
-2026-12-13T17:37:03.2003901Z [36;1m    if r.status_code == 200:[0m
-2026-12-13T17:37:03.2004172Z [36;1m        try:[0m
-2026-12-13T17:37:03.2004466Z [36;1m            d = r.json()[0m
-2026-12-13T17:37:03.2004717Z [36;1m            describe(d)[0m
-2026-12-13T17:37:03.2004963Z [36;1m            return 200, d[0m
-2026-12-13T17:37:03.2005268Z [36;1m        except ValueError:[0m
-2026-12-13T17:37:03.2005539Z [36;1m            print(f"      non JSON : {r.text[:100]!r}")[0m
-2026-12-13T17:37:03.2005936Z [36;1m    elif r.status_code in (400, 500):[0m
-2026-12-13T17:37:03.2006236Z [36;1m        print(f"      message : {r.text[:200]!r}")[0m
-2026-12-13T17:37:03.2006584Z [36;1m    return r.status_code, None[0m
-2026-12-13T17:37:03.2006832Z [36;1m[0m
-2026-12-13T17:37:03.2007014Z [36;1m[0m
-2026-12-13T17:37:03.2007240Z [36;1mdef main():[0m
-2026-12-13T17:37:03.2007502Z [36;1m    s = requests.Session()[0m
-2026-12-13T17:37:03.2007873Z [36;1m    s.headers.update({"Authorization": login(), "Accept": "application/json",[0m
-2026-12-13T17:37:03.2008299Z [36;1m                      "Origin": "https://shop.verdnatura.es",[0m
-2026-12-13T17:37:03.2008643Z [36;1m                      "Referer": "https://shop.verdnatura.es/"})[0m
-2026-12-13T17:37:03.2009029Z [36;1m    now = datetime.now(timezone.utc)[0m
-2026-12-13T17:37:03.2009353Z [36;1m    d0 = (now - timedelta(days=45)).strftime("%Y-%m-%d")[0m
-2026-12-13T17:37:03.2009712Z [36;1m    d1 = (now + timedelta(days=10)).strftime("%Y-%m-%d")[0m
-2026-12-13T17:37:03.2010044Z [36;1m    d0t, d1t = d0 + "T00:00:00.000Z", d1 + "T23:59:59.000Z"[0m
-2026-12-13T17:37:03.2010360Z [36;1m[0m
-2026-12-13T17:37:03.2010628Z [36;1m    print("── A. Orders/filter : quels paramètres ? ──")[0m
-2026-12-13T17:37:03.2010931Z [36;1m    variants = [[0m
-2026-12-13T17:37:03.2011465Z [36;1m        {"filter": {"limit": 3}},[0m
-2026-12-13T17:37:03.2011943Z [36;1m        {"filter": {"where": {}, "limit": 3}},[0m
-2026-12-13T17:37:03.2012238Z [36;1m        {"limit": 3},[0m
-2026-12-13T17:37:03.2012507Z [36;1m        {"from": d0, "to": d1},[0m
-2026-12-13T17:37:03.2012775Z [36;1m        {"from": d0t, "to": d1t},[0m
-2026-12-13T17:37:03.2013165Z [36;1m        {"filter": {"where": {"landed": {"between": [d0t, d1t]}}, "limit": 3}},[0m
-2026-12-13T17:37:03.2013599Z [36;1m        {"filter": {"where": {"landed": {"gte": d0t}}, "order": "landed DESC", "limit": 3}},[0m
-2026-12-13T17:37:03.2014051Z [36;1m        {"filter": {"where": {"isConfirmed": True}, "order": "landed DESC", "limit": 3}},[0m
-2026-12-13T17:37:03.2014549Z [36;1m        {"filter": {"where": {"confirmed": True}, "order": "landed DESC", "limit": 3}},[0m
-2026-12-13T17:37:03.2015006Z [36;1m        {"filter": {"where": {"created": {"gte": d0t}}, "limit": 3}},[0m
-2026-12-13T17:37:03.2015357Z [36;1m        {"from": d0, "to": d1, "limit": 3},[0m
-2026-12-13T17:37:03.2015624Z [36;1m    ][0m
-2026-12-13T17:37:03.2015872Z [36;1m    first = None[0m
-2026-12-13T17:37:03.2016109Z [36;1m    for v in variants:[0m
-2026-12-13T17:37:03.2016401Z [36;1m        st, data = get(s, "Orders/filter", v)[0m
-2026-12-13T17:37:03.2016799Z [36;1m        if st == 200 and isinstance(data, list) and data and first is None:[0m
-2026-12-13T17:37:03.2017138Z [36;1m            first = data[0m
-2026-12-13T17:37:03.2017383Z [36;1m[0m
-2026-12-13T17:37:03.2017583Z [36;1m    ids = [KNOWN_ID][0m
-2026-12-13T17:37:03.2017896Z [36;1m    if first and isinstance(first[0], dict):[0m
-2026-12-13T17:37:03.2018198Z [36;1m        for k, v in first[0].items():[0m
-2026-12-13T17:37:03.2018562Z [36;1m            if isinstance(v, int) and (k == "id" or k.lower().endswith(("fk", "id"))):[0m
-2026-12-13T17:37:03.2018946Z [36;1m                if str(v) not in ids and len(ids) < 4:[0m
-2026-12-13T17:37:03.2019288Z [36;1m                    ids.append(str(v))[0m
-2026-12-13T17:37:03.2019602Z [36;1m    print(f"\n  ids testés pour le détail : {ids}")[0m
-2026-12-13T17:37:03.2019897Z [36;1m[0m
-2026-12-13T17:37:03.2020154Z [36;1m    print("\n── B. Détail d'une commande ──")[0m
-2026-12-13T17:37:03.2020567Z [36;1m    for i in ids:[0m
-2026-12-13T17:37:03.2020829Z [36;1m        print(f"\n  >>> id {i}")[0m
-2026-12-13T17:37:03.2021203Z [36;1m        for suffix in ["", "/getTotal", "/getSummary", "/summary", "/getRows", "/getOrderRows",[0m
-2026-12-13T17:37:03.2021870Z [36;1m                       "/rows", "/lines", "/getLines", "/items", "/getItems", "/detail",[0m
-2026-12-13T17:37:03.2022265Z [36;1m                       "/getDetail", "/getSales", "/getTaxes", "/getTicket"]:[0m
-2026-12-13T17:37:03.2022714Z [36;1m            get(s, f"Orders/{i}{suffix}")[0m
-2026-12-13T17:37:03.2022996Z [36;1m        for path, params in [[0m
-2026-12-13T17:37:03.2023354Z [36;1m            ("Orders/summary", {"id": i}), ("Orders/getSummary", {"id": i}),[0m
-2026-12-13T17:37:03.2023768Z [36;1m            ("Orders/getRows", {"orderFk": i}), ("Orders/getOrderRows", {"id": i}),[0m
-2026-12-13T17:37:03.2024126Z [36;1m            ("OrderRows/filter", {"orderFk": i}),[0m
-2026-12-13T17:37:03.2024517Z [36;1m            ("OrderRows/filter", {"filter": {"where": {"orderFk": int(i)}}}),[0m
-2026-12-13T17:37:03.2024903Z [36;1m            ("OrderRows/getRows", {"orderFk": i}),[0m
-2026-12-13T17:37:03.2025306Z [36;1m            ("Tickets/summary", {"id": i}), ("Tickets/filter", {"id": i}),[0m
-2026-12-13T17:37:03.2025701Z [36;1m            ("Sales/filter", {"ticketFk": i}), ("Sales/filter", {"orderFk": i}),[0m
-2026-12-13T17:37:03.2026057Z [36;1m        ]:[0m
-2026-12-13T17:37:03.2026321Z [36;1m            get(s, path, params)[0m
-2026-12-13T17:37:03.2026580Z [36;1m[0m
-2026-12-13T17:37:03.2026803Z [36;1m    print("\nFin du sondage 2.")[0m
-2026-12-13T17:37:03.2027089Z [36;1m[0m
-2026-12-13T17:37:03.2027283Z [36;1m[0m
-2026-12-13T17:37:03.2027512Z [36;1mif __name__ == "__main__":[0m
-2026-12-13T17:37:03.2027757Z [36;1m    main()[0m
-2026-12-13T17:37:03.2027984Z [36;1mPYEOF[0m
-2026-12-13T17:37:03.2046918Z shell: /usr/bin/bash -e {0}
-2026-12-13T17:37:03.2047232Z env:
-2026-12-13T17:37:03.2047515Z   pythonLocation: /opt/hostedtoolcache/Python/3.11.18/x64
-2026-12-13T17:37:03.2047963Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib/pkgconfig
-2026-12-13T17:37:03.2048360Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
-2026-12-13T17:37:03.2048749Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
-2026-12-13T17:37:03.2049097Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.11.18/x64
-2026-12-13T17:37:03.2049479Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.11.18/x64/lib
-2026-12-13T17:37:03.2050189Z   VERDNATURA_USER: ***
-2026-12-13T17:37:03.2050483Z   VERDNATURA_PASS: ***
-2026-12-13T17:37:03.2050773Z   KNOWN_ORDER_ID: 13872507
-2026-12-13T17:37:03.2051018Z ##[endgroup]
-2026-12-13T17:37:39.8402660Z ── A. Orders/filter : quels paramètres ? ──
-2026-12-13T17:37:39.8403322Z   ✅ 200 GET /api/Orders/filter  {"filter": {"limit": 3}}
-2026-12-13T17:37:39.8403673Z       liste de 3 éléments
-2026-12-13T17:37:39.8404024Z         · id = 422629
-2026-12-13T17:37:39.8404320Z         · total = 0
-2026-12-13T17:37:39.8404603Z         · landed = "2026-12-13T23:00:00.000Z"
-2026-12-13T17:37:39.8404931Z         · created = "2026-12-13T16:17:32.000Z"
-2026-12-13T17:37:39.8405251Z         · clientFk = 3671
-2026-12-13T17:37:39.8405537Z         · agencyModeFk = 1306
-2026-12-13T17:37:39.8406142Z         · addressFk = 14767
-2026-12-13T17:37:39.8406434Z         · addressNickname = "Visitor"
-2026-12-13T17:37:39.8406723Z         · companyFk = 442
-2026-12-13T17:37:39.8406990Z         · sourceApp = "HEDERA"
-2026-12-13T17:37:39.8407297Z         · isConfirmed = 0
-2026-12-13T17:37:39.8407593Z         · clientName = "Floristeria"
-2026-12-13T17:37:39.8407893Z         · departmentFk = null
-2026-12-13T17:37:39.8408159Z         · departmentName = null
-2026-12-13T17:37:39.8408445Z         · companyCode = "VNL"
-2026-12-13T17:37:39.8408749Z         · zoneFk = null
-2026-12-13T17:37:39.8409028Z         · hourTheoretical = null
-2026-12-13T17:37:39.8409395Z         · hourEffective = null
-2026-12-13T17:37:39.8410046Z         · agencyName = "REC_ALGEMESI"
-2026-12-13T17:37:39.8410435Z   ✅ 200 GET /api/Orders/filter  {"filter": {"where": {}, "limit": 3}}
-2026-12-13T17:37:39.8410815Z       liste de 3 éléments
-2026-12-13T17:37:39.8411074Z         · id = 422629
-2026-12-13T17:37:39.8411345Z         · total = 0
-2026-12-13T17:37:39.8411926Z         · landed = "2026-12-13T23:00:00.000Z"
-2026-12-13T17:37:39.8412269Z         · created = "2026-12-13T16:17:32.000Z"
-2026-12-13T17:37:39.8412618Z         · clientFk = 3671
-2026-12-13T17:37:39.8413160Z         · agencyModeFk = 1306
-2026-12-13T17:37:39.8413476Z         · addressFk = 14767
-2026-12-13T17:37:39.8413800Z         · addressNickname = "Visitor"
-2026-12-13T17:37:39.8414088Z         · companyFk = 442
-2026-12-13T17:37:39.8414359Z         · sourceApp = "HEDERA"
-2026-12-13T17:37:39.8414633Z         · isConfirmed = 0
-2026-12-13T17:37:39.8414960Z         · clientName = "Floristeria"
-2026-12-13T17:37:39.8415247Z         · departmentFk = null
-2026-12-13T17:37:39.8415530Z         · departmentName = null
-2026-12-13T17:37:39.8415812Z         · companyCode = "VNL"
-2026-12-13T17:37:39.8416094Z         · zoneFk = null
-2026-12-13T17:37:39.8416396Z         · hourTheoretical = null
-2026-12-13T17:37:39.8416676Z         · hourEffective = null
-2026-12-13T17:37:39.8416955Z         · agencyName = "REC_ALGEMESI"
-2026-12-13T17:37:39.8417282Z   🟡 400 GET /api/Orders/filter  {"limit": 3}
-2026-12-13T17:37:39.8417698Z       message : '{"error":{"statusCode":400,"name":"UserError","message":"Demasiados registros"}}'
-2026-12-13T17:37:39.8418637Z   🟡 400 GET /api/Orders/filter  {"from": "2026-10-29", "to": "2026-12-23"}
-2026-12-13T17:37:39.8419076Z       message : '{"error":{"statusCode":400,"name":"UserError","message":"Demasiados registros"}}'
-2026-12-13T17:37:39.8419658Z   🟡 400 GET /api/Orders/filter  {"from": "2026-10-29T00:00:00.000Z", "to": "2026-12-23T23:59:59.000Z"}
-2026-12-13T17:37:39.8420412Z       message : '{"error":{"statusCode":400,"name":"UserError","message":"Demasiados registros"}}'
-2026-12-13T17:37:39.8421064Z   ✅ 200 GET /api/Orders/filter  {"filter": {"where": {"landed": {"between": ["2026-10-29T00:00:00.000Z", "2026-12-23T23:59:59.000Z"]}}, "limit…
-2026-12-13T17:37:39.8421731Z       liste de 3 éléments
-2026-12-13T17:37:39.8422037Z         · id = 9361175
-2026-12-13T17:37:39.8422294Z         · total = 576.95
-2026-12-13T17:37:39.8422571Z         · landed = "2026-10-28T23:00:00.000Z"
-2026-12-13T17:37:39.8422884Z         · created = "2026-08-06T14:27:53.000Z"
-2026-12-13T17:37:39.8423267Z         · clientFk = 4361
-2026-12-13T17:37:39.8423533Z         · agencyModeFk = 1306
-2026-12-13T17:37:39.8423800Z         · addressFk = 21044
-2026-12-13T17:37:39.8424074Z         · addressNickname = "FUSET CORONAS"
-2026-12-13T17:37:39.8424412Z         · companyFk = 442
-2026-12-13T17:37:39.8424677Z         · sourceApp = "SALIX"
-2026-12-13T17:37:39.8424941Z         · isConfirmed = 1
-2026-12-13T17:37:39.8425207Z         · clientName = "FUSET"
-2026-12-13T17:37:39.8425469Z         · departmentFk = 152
-2026-12-13T17:37:39.8425808Z         · departmentName = "ESPAÑA NORESTE"
-2026-12-13T17:37:39.8426113Z         · companyCode = "VNL"
-2026-12-13T17:37:39.8426371Z         · zoneFk = 709
-2026-12-13T17:37:39.8426648Z         · hourTheoretical = "18:00"
-2026-12-13T17:37:39.8426971Z         · hourEffective = "18:00"
-2026-12-13T17:37:39.8427249Z         · agencyName = "REC_ALGEMESI"
-2026-12-13T17:37:39.8427773Z   ✅ 200 GET /api/Orders/filter  {"filter": {"where": {"landed": {"gte": "2026-10-29T00:00:00.000Z"}}, "order": "landed DESC", "limit": 3}}
-2026-12-13T17:37:39.8428241Z       liste de 3 éléments
-2026-12-13T17:37:39.8428524Z         · id = 9096958
-2026-12-13T17:37:39.8428784Z         · total = 150.23
-2026-12-13T17:37:39.8429052Z         · landed = "2027-09-01T22:00:00.000Z"
-2026-12-13T17:37:39.8429363Z         · created = "2026-06-23T11:50:41.000Z"
-2026-12-13T17:37:39.8429670Z         · clientFk = 2349
-2026-12-13T17:37:39.8429948Z         · agencyModeFk = 639
-2026-12-13T17:37:39.8430232Z         · addressFk = 3364
-2026-12-13T17:37:39.8430772Z         · addressNickname = "BONSAI FLORISTAS"
-2026-12-13T17:37:39.8431113Z         · companyFk = 442
-2026-12-13T17:37:39.8431362Z         · sourceApp = "HEDERA"
-2026-12-13T17:37:39.8431811Z         · isConfirmed = 1
-2026-12-13T17:37:39.8432109Z         · clientName = "BONSAI FLORISTAS"
-2026-12-13T17:37:39.8432447Z         · departmentFk = 155
-2026-12-13T17:37:39.8432734Z         · departmentName = "ESPAÑA VIP"
-2026-12-13T17:37:39.8433015Z         · companyCode = "VNL"
-2026-12-13T17:37:39.8433938Z         · zoneFk = 1089
-2026-12-13T17:37:39.8434197Z         · hourTheoretical = "16:00"
-2026-12-13T17:37:39.8434513Z         · hourEffective = "16:00"
-2026-12-13T17:37:39.8434791Z         · agencyName = "VN_REPARTO"
-2026-12-13T17:37:39.8435228Z   🟡 400 GET /api/Orders/filter  {"filter": {"where": {"isConfirmed": true}, "order": "landed DESC", "limit": 3}}
-2026-12-13T17:37:39.8435893Z       message : '{"error":{"statusCode":400,"name":"UserError","message":"Campo inválido en la consulta: isConfirmed"}}'
-2026-12-13T17:37:39.8436533Z   ✅ 200 GET /api/Orders/filter  {"filter": {"where": {"confirmed": true}, "order": "landed DESC", "limit": 3}}
-2026-12-13T17:37:39.8436956Z       liste de 3 éléments
-2026-12-13T17:37:39.8437203Z         · id = 8143922
-2026-12-13T17:37:39.8437433Z         · total = 3.41
-2026-12-13T17:37:39.8437764Z         · landed = "2040-01-08T23:00:00.000Z"
-2026-12-13T17:37:39.8438066Z         · created = "2025-11-24T12:05:01.000Z"
-2026-12-13T17:37:39.8438358Z         · clientFk = 7959
-2026-12-13T17:37:39.8438622Z         · agencyModeFk = 639
-2026-12-13T17:37:39.8438925Z         · addressFk = 56689
-2026-12-13T17:37:39.8439204Z         · addressNickname = "madrid"
-2026-12-13T17:37:39.8439479Z         · companyFk = 442
-2026-12-13T17:37:39.8439744Z         · sourceApp = "SALIX"
-2026-12-13T17:37:39.8440031Z         · isConfirmed = 1
-2026-12-13T17:37:39.8440322Z         · clientName = "CARLOS BORRAS MARTINEZ"
-2026-12-13T17:37:39.8440633Z         · departmentFk = null
-2026-12-13T17:37:39.8440912Z         · departmentName = null
-2026-12-13T17:37:39.8441218Z         · companyCode = "VNL"
-2026-12-13T17:37:39.8441469Z         · zoneFk = null
-2026-12-13T17:37:39.8441907Z         · hourTheoretical = null
-2026-12-13T17:37:39.8442201Z         · hourEffective = null
-2026-12-13T17:37:39.8442474Z         · agencyName = "VN_REPARTO"
-2026-12-13T17:37:39.8442976Z   ⚠️ 500 GET /api/Orders/filter  {"filter": {"where": {"created": {"gte": "2026-10-29T00:00:00.000Z"}}, "limit": 3}}
-2026-12-13T17:37:39.8443488Z       message : '{"error":{"statusCode":500,"message":"Internal Server Error"}}'
-2026-12-13T17:37:39.8443970Z   🟡 400 GET /api/Orders/filter  {"from": "2026-10-29", "to": "2026-12-23", "limit": 3}
-2026-12-13T17:37:39.8444477Z       message : '{"error":{"statusCode":400,"name":"UserError","message":"Demasiados registros"}}'
-2026-12-13T17:37:39.8444746Z 
-2026-12-13T17:37:39.8444962Z   ids testés pour le détail : ['13872507', '422629', '3671', '1306']
-2026-12-13T17:37:39.8445237Z 
-2026-12-13T17:37:39.8445367Z ── B. Détail d'une commande ──
-2026-12-13T17:37:39.8445533Z 
-2026-12-13T17:37:39.8445620Z   >>> id 13872507
-2026-12-13T17:37:39.8445934Z   🔒 403 GET /api/Orders/13872507
-2026-12-13T17:37:39.8446221Z   🔒 403 GET /api/Orders/13872507/getTotal
-2026-12-13T17:37:39.8446525Z   ✗ 404 GET /api/Orders/13872507/getSummary
-2026-12-13T17:37:39.8446853Z   🔒 403 GET /api/Orders/13872507/summary
-2026-12-13T17:37:39.8447188Z   ✗ 404 GET /api/Orders/13872507/getRows
-2026-12-13T17:37:39.8447498Z   ✗ 404 GET /api/Orders/13872507/getOrderRows
-2026-12-13T17:37:39.8447805Z   🔒 403 GET /api/Orders/13872507/rows
-2026-12-13T17:37:39.8448074Z   ✗ 404 GET /api/Orders/13872507/lines
-2026-12-13T17:37:39.8448443Z   ✗ 404 GET /api/Orders/13872507/getLines
-2026-12-13T17:37:39.8448802Z   ✗ 404 GET /api/Orders/13872507/items
-2026-12-13T17:37:39.8449130Z   ✗ 404 GET /api/Orders/13872507/getItems
-2026-12-13T17:37:39.8449420Z   ✗ 404 GET /api/Orders/13872507/detail
-2026-12-13T17:37:39.8449710Z   ✗ 404 GET /api/Orders/13872507/getDetail
-2026-12-13T17:37:39.8450130Z   ✗ 404 GET /api/Orders/13872507/getSales
-2026-12-13T17:37:39.8450439Z   ✅ 200 GET /api/Orders/13872507/getTaxes
-2026-12-13T17:37:39.8450753Z       liste de 0 éléments
-2026-12-13T17:37:39.8451023Z   ✗ 404 GET /api/Orders/13872507/getTicket
-2026-12-13T17:37:39.8451340Z   🔒 403 GET /api/Orders/summary  {"id": "13872507"}
-2026-12-13T17:37:39.8451942Z   🔒 403 GET /api/Orders/getSummary  {"id": "13872507"}
-2026-12-13T17:37:39.8452324Z   🔒 403 GET /api/Orders/getRows  {"orderFk": "13872507"}
-2026-12-13T17:37:39.8452781Z   🔒 403 GET /api/Orders/getOrderRows  {"id": "13872507"}
-2026-12-13T17:37:39.8453137Z   🔒 403 GET /api/OrderRows/filter  {"orderFk": "13872507"}
-2026-12-13T17:37:39.8453600Z   🔒 403 GET /api/OrderRows/filter  {"filter": {"where": {"orderFk": 13872507}}}
-2026-12-13T17:37:39.8454021Z   🔒 403 GET /api/OrderRows/getRows  {"orderFk": "13872507"}
-2026-12-13T17:37:39.8454358Z   🔒 403 GET /api/Tickets/summary  {"id": "13872507"}
-2026-12-13T17:37:39.8454757Z   🔒 403 GET /api/Tickets/filter  {"id": "13872507"}
-2026-12-13T17:37:39.8455134Z   🔒 403 GET /api/Sales/filter  {"ticketFk": "13872507"}
-2026-12-13T17:37:39.8455499Z   🔒 403 GET /api/Sales/filter  {"orderFk": "13872507"}
-2026-12-13T17:37:39.8455674Z 
-2026-12-13T17:37:39.8455783Z   >>> id 422629
-2026-12-13T17:37:39.8456022Z   🔒 403 GET /api/Orders/422629
-2026-12-13T17:37:39.8456352Z   🔒 403 GET /api/Orders/422629/getTotal
-2026-12-13T17:37:39.8456642Z   ✗ 404 GET /api/Orders/422629/getSummary
-2026-12-13T17:37:39.8456969Z   🔒 403 GET /api/Orders/422629/summary
-2026-12-13T17:37:39.8457256Z   ✗ 404 GET /api/Orders/422629/getRows
-2026-12-13T17:37:39.8457583Z   ✗ 404 GET /api/Orders/422629/getOrderRows
-2026-12-13T17:37:39.8457887Z   🔒 403 GET /api/Orders/422629/rows
-2026-12-13T17:37:39.8458179Z   ✗ 404 GET /api/Orders/422629/lines
-2026-12-13T17:37:39.8458487Z   ✗ 404 GET /api/Orders/422629/getLines
-2026-12-13T17:37:39.8458774Z   ✗ 404 GET /api/Orders/422629/items
-2026-12-13T17:37:39.8459081Z   ✗ 404 GET /api/Orders/422629/getItems
-2026-12-13T17:37:39.8459384Z   ✗ 404 GET /api/Orders/422629/detail
-2026-12-13T17:37:39.8459668Z   ✗ 404 GET /api/Orders/422629/getDetail
-2026-12-13T17:37:39.8460494Z   ✗ 404 GET /api/Orders/422629/getSales
-2026-12-13T17:37:39.8460801Z   ✅ 200 GET /api/Orders/422629/getTaxes
-2026-12-13T17:37:39.8461080Z       liste de 0 éléments
-2026-12-13T17:37:39.8461352Z   ✗ 404 GET /api/Orders/422629/getTicket
-2026-12-13T17:37:39.8461831Z   🔒 403 GET /api/Orders/summary  {"id": "422629"}
-2026-12-13T17:37:39.8462242Z   🔒 403 GET /api/Orders/getSummary  {"id": "422629"}
-2026-12-13T17:37:39.8462584Z   🔒 403 GET /api/Orders/getRows  {"orderFk": "422629"}
-2026-12-13T17:37:39.8462925Z   🔒 403 GET /api/Orders/getOrderRows  {"id": "422629"}
-2026-12-13T17:37:39.8463280Z   🔒 403 GET /api/OrderRows/filter  {"orderFk": "422629"}
-2026-12-13T17:37:39.8463745Z   🔒 403 GET /api/OrderRows/filter  {"filter": {"where": {"orderFk": 422629}}}
-2026-12-13T17:37:39.8464172Z   🔒 403 GET /api/OrderRows/getRows  {"orderFk": "422629"}
-2026-12-13T17:37:39.8464526Z   🔒 403 GET /api/Tickets/summary  {"id": "422629"}
-2026-12-13T17:37:39.8464851Z   🔒 403 GET /api/Tickets/filter  {"id": "422629"}
-2026-12-13T17:37:39.8465271Z   🔒 403 GET /api/Sales/filter  {"ticketFk": "422629"}
-2026-12-13T17:37:39.8465609Z   🔒 403 GET /api/Sales/filter  {"orderFk": "422629"}
-2026-12-13T17:37:39.8465831Z 
-2026-12-13T17:37:39.8465911Z   >>> id 3671
-2026-12-13T17:37:39.8466148Z   🔒 403 GET /api/Orders/3671
-2026-12-13T17:37:39.8466463Z   🔒 403 GET /api/Orders/3671/getTotal
-2026-12-13T17:37:39.8466756Z   ✗ 404 GET /api/Orders/3671/getSummary
-2026-12-13T17:37:39.8467051Z   🔒 403 GET /api/Orders/3671/summary
-2026-12-13T17:37:39.8467350Z   ✗ 404 GET /api/Orders/3671/getRows
-2026-12-13T17:37:39.8467665Z   ✗ 404 GET /api/Orders/3671/getOrderRows
-2026-12-13T17:37:39.8467966Z   🔒 403 GET /api/Orders/3671/rows
-2026-12-13T17:37:45.8462414Z   ✗ 404 GET /api/Orders/3671/lines
-2026-12-13T17:37:45.8463028Z   ✗ 404 GET /api/Orders/3671/getLines
-2026-12-13T17:37:45.8464016Z   ✗ 404 GET /api/Orders/3671/items
-2026-12-13T17:37:45.8464399Z   ✗ 404 GET /api/Orders/3671/getItems
-2026-12-13T17:37:45.8464730Z   ✗ 404 GET /api/Orders/3671/detail
-2026-12-13T17:37:45.8465110Z   ✗ 404 GET /api/Orders/3671/getDetail
-2026-12-13T17:37:45.8465450Z   ✗ 404 GET /api/Orders/3671/getSales
-2026-12-13T17:37:45.8465868Z   ✅ 200 GET /api/Orders/3671/getTaxes
-2026-12-13T17:37:45.8466333Z       liste de 0 éléments
-2026-12-13T17:37:45.8467157Z   ✗ 404 GET /api/Orders/3671/getTicket
-2026-12-13T17:37:45.8467843Z   🔒 403 GET /api/Orders/summary  {"id": "3671"}
-2026-12-13T17:37:45.8468318Z   🔒 403 GET /api/Orders/getSummary  {"id": "3671"}
-2026-12-13T17:37:45.8468768Z   🔒 403 GET /api/Orders/getRows  {"orderFk": "3671"}
-2026-12-13T17:37:45.8469209Z   🔒 403 GET /api/Orders/getOrderRows  {"id": "3671"}
-2026-12-13T17:37:45.8469654Z   🔒 403 GET /api/OrderRows/filter  {"orderFk": "3671"}
-2026-12-13T17:37:45.8470264Z   🔒 403 GET /api/OrderRows/filter  {"filter": {"where": {"orderFk": 3671}}}
-2026-12-13T17:37:45.8470861Z   🔒 403 GET /api/OrderRows/getRows  {"orderFk": "3671"}
-2026-12-13T17:37:45.8471459Z   🔒 403 GET /api/Tickets/summary  {"id": "3671"}
-2026-12-13T17:37:45.8472127Z   🔒 403 GET /api/Tickets/filter  {"id": "3671"}
-2026-12-13T17:37:45.8472620Z   🔒 403 GET /api/Sales/filter  {"ticketFk": "3671"}
-2026-12-13T17:37:45.8473083Z   🔒 403 GET /api/Sales/filter  {"orderFk": "3671"}
-2026-12-13T17:37:45.8473369Z 
-2026-12-13T17:37:45.8473480Z   >>> id 1306
-2026-12-13T17:37:45.8473825Z   🔒 403 GET /api/Orders/1306
-2026-12-13T17:37:45.8474242Z   🔒 403 GET /api/Orders/1306/getTotal
-2026-12-13T17:37:45.8474638Z   ✗ 404 GET /api/Orders/1306/getSummary
-2026-12-13T17:37:45.8475010Z   🔒 403 GET /api/Orders/1306/summary
-2026-12-13T17:37:45.8475387Z   ✗ 404 GET /api/Orders/1306/getRows
-2026-12-13T17:37:45.8475818Z   ✗ 404 GET /api/Orders/1306/getOrderRows
-2026-12-13T17:37:45.8476306Z   🔒 403 GET /api/Orders/1306/rows
-2026-12-13T17:37:45.8476703Z   ✗ 404 GET /api/Orders/1306/lines
-2026-12-13T17:37:45.8477137Z   ✗ 404 GET /api/Orders/1306/getLines
-2026-12-13T17:37:45.8477544Z   ✗ 404 GET /api/Orders/1306/items
-2026-12-13T17:37:45.8477986Z   ✗ 404 GET /api/Orders/1306/getItems
-2026-12-13T17:37:45.8478370Z   ✗ 404 GET /api/Orders/1306/detail
-2026-12-13T17:37:45.8478750Z   ✗ 404 GET /api/Orders/1306/getDetail
-2026-12-13T17:37:45.8479174Z   ✗ 404 GET /api/Orders/1306/getSales
-2026-12-13T17:37:45.8479535Z   ✅ 200 GET /api/Orders/1306/getTaxes
-2026-12-13T17:37:45.8479946Z       liste de 0 éléments
-2026-12-13T17:37:45.8480336Z   ✗ 404 GET /api/Orders/1306/getTicket
-2026-12-13T17:37:45.8480795Z   🔒 403 GET /api/Orders/summary  {"id": "1306"}
-2026-12-13T17:37:45.8481331Z   🔒 403 GET /api/Orders/getSummary  {"id": "1306"}
-2026-12-13T17:37:45.8482086Z   🔒 403 GET /api/Orders/getRows  {"orderFk": "1306"}
-2026-12-13T17:37:45.8482624Z   🔒 403 GET /api/Orders/getOrderRows  {"id": "1306"}
-2026-12-13T17:37:45.8483103Z   🔒 403 GET /api/OrderRows/filter  {"orderFk": "1306"}
-2026-12-13T17:37:45.8483734Z   🔒 403 GET /api/OrderRows/filter  {"filter": {"where": {"orderFk": 1306}}}
-2026-12-13T17:37:45.8484325Z   🔒 403 GET /api/OrderRows/getRows  {"orderFk": "1306"}
-2026-12-13T17:37:45.8484743Z   🔒 403 GET /api/Tickets/summary  {"id": "1306"}
-2026-12-13T17:37:45.8485228Z   🔒 403 GET /api/Tickets/filter  {"id": "1306"}
-2026-12-13T17:37:45.8485713Z   🔒 403 GET /api/Sales/filter  {"ticketFk": "1306"}
-2026-12-13T17:37:45.8486215Z   🔒 403 GET /api/Sales/filter  {"orderFk": "1306"}
-2026-12-13T17:37:45.8486486Z 
-2026-12-13T17:37:45.8486606Z Fin du sondage 2.
+name: 🔎 Sondage 3 - mes commandes Verdnatura (lecture seule)
+
+on:
+  workflow_dispatch:
+    inputs:
+      known_order_id:
+        description: "N° d'une commande vue sur le site (sans #)"
+        required: true
+        default: "13872507"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet requests
+      - name: Sondage 3
+        env:
+          VERDNATURA_USER: ${{ secrets.VERDNATURA_USER }}
+          VERDNATURA_PASS: ${{ secrets.VERDNATURA_PASS }}
+          KNOWN_ORDER_ID: ${{ github.event.inputs.known_order_id }}
+        run: |
+          python - <<'PYEOF'
+          """probe3 — Verdnatura : MES commandes uniquement (filtre sur notre adresse). LECTURE SEULE.
+          Toute ligne qui ne correspond pas à notre adresse est ignorée et jamais affichée."""
+          import json
+          import os
+          import sys
+          from datetime import datetime, timedelta, timezone
+
+          import requests
+
+          BASE = "https://shop.verdnatura.es/api"
+          KNOWN_ID = os.environ.get("KNOWN_ORDER_ID", "13872507")
+
+
+          def login():
+              u, p = os.environ.get("VERDNATURA_USER", ""), os.environ.get("VERDNATURA_PASS", "")
+              r = requests.post(f"{BASE}/Accounts/login", json={"user": u, "password": p}, timeout=20)
+              if r.status_code != 200:
+                  sys.exit(f"Login {r.status_code}")
+              return r.json().get("token")
+
+
+          def short(v, n=90):
+              s = json.dumps(v, ensure_ascii=False, default=str)
+              return s if len(s) <= n else s[:n] + "…"
+
+
+          def describe(data, indent="      ", maxrows=2):
+              if isinstance(data, list):
+                  print(f"{indent}liste de {len(data)} éléments")
+                  for row in data[:maxrows]:
+                      if isinstance(row, dict):
+                          for k, v in list(row.items())[:30]:
+                              print(f"{indent}  · {k} = {short(v)}")
+                          print(f"{indent}  ---")
+                      else:
+                          print(f"{indent}  {short(row, 150)}")
+              elif isinstance(data, dict):
+                  for k, v in list(data.items())[:30]:
+                      print(f"{indent}· {k} = {short(v)}")
+              else:
+                  print(f"{indent}valeur : {short(data, 150)}")
+
+
+          def enc(params):
+              if not params:
+                  return None
+              return {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}
+
+
+          def get(s, path, params=None, show=True):
+              try:
+                  r = s.get(f"{BASE}/{path}", params=enc(params), timeout=30)
+              except Exception as e:
+                  print(f"  ✗ réseau {path}: {e}")
+                  return None, None
+              icon = {200: "✅", 400: "🟡", 401: "🔒", 403: "🔒", 404: "✗"}.get(r.status_code, "⚠️")
+              p = f"  {short(params, 130)}" if params else ""
+              print(f"  {icon} {r.status_code} GET /api/{path}{p}")
+              if r.status_code == 200:
+                  try:
+                      d = r.json()
+                      if show:
+                          describe(d)
+                      return 200, d
+                  except ValueError:
+                      print(f"      non JSON : {r.text[:100]!r}")
+              elif r.status_code in (400, 500):
+                  print(f"      message : {r.text[:200]!r}")
+              return r.status_code, None
+
+
+          def main():
+              s = requests.Session()
+              s.headers.update({"Authorization": login(), "Accept": "application/json",
+                                "Origin": "https://shop.verdnatura.es",
+                                "Referer": "https://shop.verdnatura.es/"})
+
+              print("── A. Notre adresse ──")
+              st, d = get(s, "Clients/myBasketDefaults", show=False)
+              addr = d[0].get("addressFk") if st == 200 and d else None
+              print(f"  addressFk trouvée : {addr}")
+              if not addr:
+                  sys.exit("pas d'adresse")
+
+              since = (datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%dT00:00:00.000Z")
+              print("\n── B. Nos commandes : quel filtre fonctionne ? ──")
+              variants = [
+                  {"filter": {"where": {"addressFk": addr, "confirmed": True}, "order": "landed DESC", "limit": 5}},
+                  {"filter": {"where": {"addressFk": addr}, "order": "landed DESC", "limit": 5}},
+                  {"filter": {"where": {"addressFk": addr, "landed": {"gte": since}}, "order": "landed DESC", "limit": 5}},
+                  {"filter": {"where": {"clientName": "FLEURS DE GRENADE"}, "order": "landed DESC", "limit": 5}},
+                  {"filter": {"where": {"addressNickname": "FLEURS DE GRENADE"}, "order": "landed DESC", "limit": 5}},
+              ]
+              mine = []
+              for v in variants:
+                  st, data = get(s, "Orders/filter", v, show=False)
+                  if st == 200 and isinstance(data, list):
+                      ours = [o for o in data if isinstance(o, dict) and o.get("addressFk") == addr]
+                      print(f"      → {len(data)} reçues, {len(ours)} à nous, {len(data) - len(ours)} ignorées")
+                      if ours and not mine:
+                          mine = ours
+                          describe(ours, maxrows=2)
+
+              if not mine:
+                  print("\nAucune commande à nous trouvée avec ces filtres.")
+                  return
+
+              ids = [str(o["id"]) for o in mine[:2]]
+              if KNOWN_ID not in ids:
+                  ids.append(KNOWN_ID)
+              print(f"\n  ids testés : {ids}")
+
+              print("\n── C. Volume total (nos commandes confirmées) ──")
+              st, data = get(s, "Orders/filter",
+                             {"filter": {"where": {"addressFk": addr, "confirmed": True}, "limit": 500,
+                                         "fields": ["id", "landed", "total", "addressFk"]}}, show=False)
+              if st == 200 and isinstance(data, list):
+                  ours = [o for o in data if o.get("addressFk") == addr]
+                  dates = sorted(o["landed"] for o in ours if o.get("landed"))
+                  print(f"      {len(ours)} commandes à nous ; de {dates[0] if dates else '?'} à {dates[-1] if dates else '?'}")
+
+              print("\n── D. Détail (nos commandes seulement) ──")
+              for i in ids:
+                  print(f"\n  >>> id {i}")
+                  for suffix in ["", "/summary", "/rows", "/getTotal", "/getTaxes", "/getVolume"]:
+                      get(s, f"Orders/{i}{suffix}")
+                  for path, params in [
+                      ("OrderRows", {"filter": {"where": {"orderFk": int(i)}, "limit": 3}}),
+                      ("OrderRows/filter", {"orderFk": i}),
+                      ("Orders/summary", {"id": i}),
+                      ("Tickets/summary", {"id": i}),
+                  ]:
+                      get(s, path, params)
+
+              print("\nFin du sondage 3.")
+
+
+          if __name__ == "__main__":
+              main()
+          PYEOF
