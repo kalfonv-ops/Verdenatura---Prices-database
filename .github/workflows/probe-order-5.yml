@@ -1,0 +1,119 @@
+name: Sondage 5 - lignes de commandes Verdnatura (lecture seule)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet requests
+      - name: Sondage 5
+        env:
+          VERDNATURA_USER: ${{ secrets.VERDNATURA_USER }}
+          VERDNATURA_PASS: ${{ secrets.VERDNATURA_PASS }}
+        run: |
+          python - <<'PYEOF'
+          """probe5 — Verdnatura : appels execute-proc utilisés par le site. LECTURE SEULE.
+          A) vérifie myTicket_get / myTicket_getRows sur 2 de NOS tickets (contrôle des totaux)
+          B) cherche le nom de la procédure qui liste nos commandes (page « Commandes »)."""
+          import json
+          import os
+          import sys
+          from datetime import datetime, timedelta, timezone
+
+          import requests
+
+          BASE = "https://shop.verdnatura.es/api"
+          TICKETS = [t.strip() for t in os.environ.get("TICKETS", "13872121,13872507").split(",") if t.strip()]
+
+
+          def login():
+              u, p = os.environ.get("VERDNATURA_USER", ""), os.environ.get("VERDNATURA_PASS", "")
+              r = requests.post(f"{BASE}/Accounts/login", json={"user": u, "password": p}, timeout=20)
+              if r.status_code != 200:
+                  sys.exit(f"Login {r.status_code}")
+              return r.json().get("token")
+
+
+          def short(v, n=70):
+              s = json.dumps(v, ensure_ascii=False, default=str)
+              return s if len(s) <= n else s[:n] + "…"
+
+
+          def proc(s, name, params):
+              r = s.post(f"{BASE}/applications/{name}/execute-proc",
+                         json={"schema": "hedera", "params": params}, timeout=40)
+              data = None
+              if r.status_code == 200:
+                  try:
+                      data = r.json()
+                  except ValueError:
+                      pass
+              return r.status_code, data, r.text[:160]
+
+
+          def main():
+              s = requests.Session()
+              s.headers.update({"Authorization": login(), "Accept": "application/json",
+                                "Origin": "https://shop.verdnatura.es",
+                                "Referer": "https://shop.verdnatura.es/"})
+
+              print("── A. Détail de nos tickets ──")
+              for t in TICKETS:
+                  tid = int(t)
+                  st, head, txt = proc(s, "myTicket_get", [tid])
+                  print(f"\n  ticket {tid}: myTicket_get → {st}")
+                  h = head[0] if isinstance(head, list) and head else None
+                  if h:
+                      print("    en-tête :", {k: h.get(k) for k in ("id", "landed", "shipped", "taxBase", "total")})
+                  else:
+                      print("    ", txt)
+                  st, rows, txt = proc(s, "myTicket_getRows", [tid])
+                  print(f"  myTicket_getRows → {st}")
+                  if isinstance(rows, list):
+                      tot = sum(float(r.get("quantity") or 0) * float(r.get("price") or 0)
+                                * (1 - float(r.get("discount") or 0) / 100) for r in rows)
+                      print(f"    {len(rows)} lignes ; somme quantité×prix = {tot:.2f}"
+                            + (f" ; taxBase = {h.get('taxBase')}" if h else ""))
+                      print(f"    champs d'une ligne : {sorted(rows[0].keys())}" if rows else "")
+                      for r in rows[:3]:
+                          print(f"    · {r.get('quantity')} × {r.get('price')}  {r.get('concept')}  (itemFk {r.get('itemFk')})")
+                  else:
+                      print("    ", txt)
+
+              print("\n── B. Liste de nos commandes : quelle procédure ? ──")
+              now = datetime.now(timezone.utc)
+              d0 = (now - timedelta(days=400)).strftime("%Y-%m-%d")
+              d1 = (now + timedelta(days=30)).strftime("%Y-%m-%d")
+              names = ["myTicket_list", "myTicket_getList", "myTicket_filter", "myTicket_getAll",
+                       "myTicket_getTickets", "myTicket_getMine", "myTicket_find", "myTicket_search",
+                       "myTicket_getByDate", "myTicket_listFilter", "myTicket_getHistory",
+                       "myOrder_list", "myOrder_getList", "myTicket_getConfirmed", "myTicket_getOrders"]
+              variants = [[], [d0, d1], [d0 + "T00:00:00.000Z", d1 + "T00:00:00.000Z"], [None, None], [0, 50]]
+              found = []
+              for n in names:
+                  for p in variants:
+                      st, data, txt = proc(s, n, p)
+                      if st == 200:
+                          cnt = len(data) if isinstance(data, list) else "?"
+                          print(f"  ✅ {n} {short(p, 60)} → {cnt} éléments")
+                          if isinstance(data, list) and data and isinstance(data[0], dict):
+                              print("      champs :", sorted(data[0].keys()))
+                              print("      premier :", short(data[0], 200))
+                          found.append((n, p))
+                          break
+                      elif st != 404:
+                          print(f"  ⚠️ {n} {short(p, 60)} → {st} {txt[:100]!r}")
+              if not found:
+                  print("  Aucune procédure de liste trouvée par déduction.")
+              print("\nFin du sondage 5.")
+
+
+          if __name__ == "__main__":
+              main()
+          PYEOF
