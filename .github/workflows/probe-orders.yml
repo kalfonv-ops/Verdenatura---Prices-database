@@ -1,0 +1,26 @@
+name: 🔎 Sondage commandes Verdnatura (lecture seule)
+
+on:
+  workflow_dispatch:
+    inputs:
+      known_order_id:
+        description: "N° d'une commande vue sur le site (sans #)"
+        required: true
+        default: "13872507"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet requests
+      - name: Sondage
+        env:
+          VERDNATURA_USER: ${{ secrets.VERDNATURA_USER }}
+          VERDNATURA_PASS: ${{ secrets.VERDNATURA_PASS }}
+          KNOWN_ORDER_ID: ${{ github.event.inputs.known_order_id }}
+        run: python probe_orders.py
