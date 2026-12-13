@@ -1,0 +1,192 @@
+name: Sondage 4 - mes commandes Verdnatura (lecture seule)
+
+on:
+  workflow_dispatch:
+    inputs:
+      known_order_id:
+        description: "N° d'une commande vue sur le site (sans #)"
+        required: true
+        default: "13872507"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet requests
+      - name: Sondage 4
+        env:
+          VERDNATURA_USER: ${{ secrets.VERDNATURA_USER }}
+          VERDNATURA_PASS: ${{ secrets.VERDNATURA_PASS }}
+          KNOWN_ORDER_ID: ${{ github.event.inputs.known_order_id }}
+        run: |
+          python - <<'PYEOF'
+          """probe4 — Verdnatura : retrouver NOS commandes avec un filtre côté serveur. LECTURE SEULE.
+          On cible d'abord une commande dont on connaît date + montant (vue sur le site) pour lire
+          notre clientFk, puis on filtre sur ce clientFk. Les lignes d'autres clients sont ignorées
+          et jamais affichées."""
+          import json
+          import os
+          import sys
+          from datetime import datetime, timedelta, timezone
+
+          import requests
+
+          BASE = "https://shop.verdnatura.es/api"
+          KNOWN_ID = os.environ.get("KNOWN_ORDER_ID", "13872507")
+          # Commande vue sur le site : livraison vendredi 18/12/2026, total 765.36
+          REF_DAY, REF_TOTAL = "2026-12-18", 765.36
+
+
+          def login():
+              u, p = os.environ.get("VERDNATURA_USER", ""), os.environ.get("VERDNATURA_PASS", "")
+              r = requests.post(f"{BASE}/Accounts/login", json={"user": u, "password": p}, timeout=20)
+              if r.status_code != 200:
+                  sys.exit(f"Login {r.status_code}")
+              return r.json().get("token")
+
+
+          def short(v, n=90):
+              s = json.dumps(v, ensure_ascii=False, default=str)
+              return s if len(s) <= n else s[:n] + "…"
+
+
+          def describe(data, indent="      ", maxrows=2):
+              if isinstance(data, list):
+                  print(f"{indent}liste de {len(data)} éléments")
+                  for row in data[:maxrows]:
+                      if isinstance(row, dict):
+                          for k, v in list(row.items())[:30]:
+                              print(f"{indent}  · {k} = {short(v)}")
+                          print(f"{indent}  ---")
+                      else:
+                          print(f"{indent}  {short(row, 150)}")
+              elif isinstance(data, dict):
+                  for k, v in list(data.items())[:30]:
+                      print(f"{indent}· {k} = {short(v)}")
+              else:
+                  print(f"{indent}valeur : {short(data, 150)}")
+
+
+          def enc(params):
+              if not params:
+                  return None
+              return {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}
+
+
+          def get(s, path, params=None, show=True):
+              try:
+                  r = s.get(f"{BASE}/{path}", params=enc(params), timeout=30)
+              except Exception as e:
+                  print(f"  ✗ réseau {path}: {e}")
+                  return None, None
+              icon = {200: "✅", 400: "🟡", 401: "🔒", 403: "🔒", 404: "✗"}.get(r.status_code, "⚠️")
+              p = f"  {short(params, 140)}" if params else ""
+              print(f"  {icon} {r.status_code} GET /api/{path}{p}")
+              if r.status_code == 200:
+                  try:
+                      d = r.json()
+                      if show:
+                          describe(d)
+                      return 200, d
+                  except ValueError:
+                      print(f"      non JSON : {r.text[:100]!r}")
+              elif r.status_code in (400, 500):
+                  print(f"      message : {r.text[:200]!r}")
+              return r.status_code, None
+
+
+          def main():
+              s = requests.Session()
+              s.headers.update({"Authorization": login(), "Accept": "application/json",
+                                "Origin": "https://shop.verdnatura.es",
+                                "Referer": "https://shop.verdnatura.es/"})
+
+              st, d = get(s, "Clients/myBasketDefaults", show=False)
+              addr = d[0].get("addressFk") if st == 200 and d else None
+              print(f"  addressFk : {addr}")
+
+              print("\n── A. Retrouver une commande connue (date + montant) ──")
+              day = datetime.strptime(REF_DAY, "%Y-%m-%d")
+              a = (day - timedelta(days=1)).strftime("%Y-%m-%dT12:00:00.000Z")
+              b = day.strftime("%Y-%m-%dT12:00:00.000Z")
+              variants = [
+                  {"filter": {"where": {"landed": {"between": [a, b]}, "total": REF_TOTAL}, "limit": 5}},
+                  {"filter": {"where": {"landed": {"between": [a, b]},
+                                        "total": {"between": [REF_TOTAL - 0.01, REF_TOTAL + 0.01]}}, "limit": 5}},
+              ]
+              ref = None
+              for v in variants:
+                  st, data = get(s, "Orders/filter", v, show=False)
+                  if st == 200 and isinstance(data, list):
+                      hits = [o for o in data if isinstance(o, dict)
+                              and abs(float(o.get("total") or 0) - REF_TOTAL) < 0.011
+                              and (not addr or o.get("addressFk") == addr)]
+                      print(f"      → {len(data)} reçue(s), {len(hits)} à nous")
+                      if hits and not ref:
+                          ref = hits[0]
+                          describe([ref], maxrows=1)
+              if not ref:
+                  print("\n❌ Commande de référence non retrouvée côté serveur.")
+                  print("   → plan B : relever l'appel réseau du site (F12 > Network sur un PC).")
+                  return
+              cf = ref.get("clientFk")
+              print(f"\n  Notre commande : id={ref.get('id')}  clientFk={cf}")
+
+              print("\n── B. Filtrer sur notre clientFk ──")
+              since = (datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%dT00:00:00.000Z")
+              cvars = [
+                  {"filter": {"where": {"clientFk": cf}, "order": "landed DESC", "limit": 5}},
+                  {"filter": {"where": {"clientFk": cf, "confirmed": True}, "order": "landed DESC", "limit": 5}},
+                  {"clientFk": cf, "filter": {"order": "landed DESC", "limit": 5}},
+                  {"filter": {"where": {"clientFk": cf, "landed": {"gte": since}}, "order": "landed DESC", "limit": 5}},
+              ]
+              good = None
+              for v in cvars:
+                  st, data = get(s, "Orders/filter", v, show=False)
+                  if st == 200 and isinstance(data, list):
+                      ours = [o for o in data if isinstance(o, dict) and o.get("clientFk") == cf]
+                      foreign = len(data) - len(ours)
+                      print(f"      → {len(data)} reçues, {len(ours)} à nous, {foreign} ignorées"
+                            + ("  ⚠️ filtre non étanche" if foreign else "  ✅ étanche"))
+                      if ours and not foreign and not good:
+                          good = v
+
+              if good:
+                  print("\n── C. Toutes nos commandes (filtre étanche) ──")
+                  full = json.loads(json.dumps(good))
+                  full["filter"]["limit"] = 500
+                  st, data = get(s, "Orders/filter", full, show=False)
+                  if st == 200 and isinstance(data, list):
+                      ours = sorted((o for o in data if o.get("clientFk") == cf), key=lambda o: o["landed"])
+                      print(f"      {len(ours)} commandes à nous")
+                      for o in ours[-12:]:
+                          print(f"        id={o['id']}  landed={o['landed'][:10]}  total={o['total']}  "
+                                f"confirmée={o.get('isConfirmed')}")
+              else:
+                  print("\n⚠️ Aucun filtre clientFk étanche trouvé.")
+
+              print("\n── D. Détail d'une de NOS commandes ──")
+              ids = [str(ref["id"])]
+              if KNOWN_ID not in ids:
+                  ids.append(KNOWN_ID)
+              for i in ids:
+                  print(f"\n  >>> id {i}")
+                  for suffix in ["", "/summary", "/rows", "/getTotal", "/getTaxes", "/getVolume"]:
+                      get(s, f"Orders/{i}{suffix}")
+                  for path, params in [
+                      ("OrderRows", {"filter": {"where": {"orderFk": int(i)}, "limit": 3}}),
+                      ("OrderRows/filter", {"orderFk": i}),
+                      ("Orders/summary", {"id": i}),
+                  ]:
+                      get(s, path, params)
+
+              print("\nFin du sondage 4.")
+
+
+          if __name__ == "__main__":
+              main()
+          PYEOF
