@@ -1,0 +1,155 @@
+name: 🔎 Sondage 2 - commandes Verdnatura (lecture seule)
+
+on:
+  workflow_dispatch:
+    inputs:
+      known_order_id:
+        description: "N° d'une commande vue sur le site (sans #)"
+        required: true
+        default: "13872507"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet requests
+      - name: Sondage 2
+        env:
+          VERDNATURA_USER: ${{ secrets.VERDNATURA_USER }}
+          VERDNATURA_PASS: ${{ secrets.VERDNATURA_PASS }}
+          KNOWN_ORDER_ID: ${{ github.event.inputs.known_order_id }}
+        run: |
+          python - <<'PYEOF'
+          """probe2 — Verdnatura : paramètres de Orders/filter + détail d'une commande. LECTURE SEULE."""
+          import json
+          import os
+          import sys
+          from datetime import datetime, timedelta, timezone
+
+          import requests
+
+          BASE = "https://shop.verdnatura.es/api"
+          KNOWN_ID = os.environ.get("KNOWN_ORDER_ID", "13872507")
+
+
+          def login():
+              u, p = os.environ.get("VERDNATURA_USER", ""), os.environ.get("VERDNATURA_PASS", "")
+              r = requests.post(f"{BASE}/Accounts/login", json={"user": u, "password": p}, timeout=20)
+              if r.status_code != 200:
+                  sys.exit(f"Login {r.status_code}")
+              return r.json().get("token")
+
+
+          def short(v, n=80):
+              s = json.dumps(v, ensure_ascii=False, default=str)
+              return s if len(s) <= n else s[:n] + "…"
+
+
+          def describe(data, indent="      "):
+              if isinstance(data, list):
+                  print(f"{indent}liste de {len(data)} éléments")
+                  if data and isinstance(data[0], dict):
+                      for k, v in list(data[0].items())[:30]:
+                          print(f"{indent}  · {k} = {short(v)}")
+                  elif data:
+                      print(f"{indent}  premier : {short(data[0], 150)}")
+              elif isinstance(data, dict):
+                  for k, v in list(data.items())[:30]:
+                      print(f"{indent}· {k} = {short(v)}")
+              else:
+                  print(f"{indent}valeur : {short(data, 150)}")
+
+
+          def enc(params):
+              if not params:
+                  return None
+              return {k: (json.dumps(v) if isinstance(v, (dict, list)) else v) for k, v in params.items()}
+
+
+          def get(s, path, params=None):
+              try:
+                  r = s.get(f"{BASE}/{path}", params=enc(params), timeout=30)
+              except Exception as e:
+                  print(f"  ✗ réseau {path}: {e}")
+                  return None, None
+              icon = {200: "✅", 400: "🟡", 401: "🔒", 403: "🔒", 404: "✗"}.get(r.status_code, "⚠️")
+              p = f"  {short(params, 110)}" if params else ""
+              print(f"  {icon} {r.status_code} GET /api/{path}{p}")
+              if r.status_code == 200:
+                  try:
+                      d = r.json()
+                      describe(d)
+                      return 200, d
+                  except ValueError:
+                      print(f"      non JSON : {r.text[:100]!r}")
+              elif r.status_code in (400, 500):
+                  print(f"      message : {r.text[:200]!r}")
+              return r.status_code, None
+
+
+          def main():
+              s = requests.Session()
+              s.headers.update({"Authorization": login(), "Accept": "application/json",
+                                "Origin": "https://shop.verdnatura.es",
+                                "Referer": "https://shop.verdnatura.es/"})
+              now = datetime.now(timezone.utc)
+              d0 = (now - timedelta(days=45)).strftime("%Y-%m-%d")
+              d1 = (now + timedelta(days=10)).strftime("%Y-%m-%d")
+              d0t, d1t = d0 + "T00:00:00.000Z", d1 + "T23:59:59.000Z"
+
+              print("── A. Orders/filter : quels paramètres ? ──")
+              variants = [
+                  {"filter": {"limit": 3}},
+                  {"filter": {"where": {}, "limit": 3}},
+                  {"limit": 3},
+                  {"from": d0, "to": d1},
+                  {"from": d0t, "to": d1t},
+                  {"filter": {"where": {"landed": {"between": [d0t, d1t]}}, "limit": 3}},
+                  {"filter": {"where": {"landed": {"gte": d0t}}, "order": "landed DESC", "limit": 3}},
+                  {"filter": {"where": {"isConfirmed": True}, "order": "landed DESC", "limit": 3}},
+                  {"filter": {"where": {"confirmed": True}, "order": "landed DESC", "limit": 3}},
+                  {"filter": {"where": {"created": {"gte": d0t}}, "limit": 3}},
+                  {"from": d0, "to": d1, "limit": 3},
+              ]
+              first = None
+              for v in variants:
+                  st, data = get(s, "Orders/filter", v)
+                  if st == 200 and isinstance(data, list) and data and first is None:
+                      first = data
+
+              ids = [KNOWN_ID]
+              if first and isinstance(first[0], dict):
+                  for k, v in first[0].items():
+                      if isinstance(v, int) and (k == "id" or k.lower().endswith(("fk", "id"))):
+                          if str(v) not in ids and len(ids) < 4:
+                              ids.append(str(v))
+              print(f"\n  ids testés pour le détail : {ids}")
+
+              print("\n── B. Détail d'une commande ──")
+              for i in ids:
+                  print(f"\n  >>> id {i}")
+                  for suffix in ["", "/getTotal", "/getSummary", "/summary", "/getRows", "/getOrderRows",
+                                 "/rows", "/lines", "/getLines", "/items", "/getItems", "/detail",
+                                 "/getDetail", "/getSales", "/getTaxes", "/getTicket"]:
+                      get(s, f"Orders/{i}{suffix}")
+                  for path, params in [
+                      ("Orders/summary", {"id": i}), ("Orders/getSummary", {"id": i}),
+                      ("Orders/getRows", {"orderFk": i}), ("Orders/getOrderRows", {"id": i}),
+                      ("OrderRows/filter", {"orderFk": i}),
+                      ("OrderRows/filter", {"filter": {"where": {"orderFk": int(i)}}}),
+                      ("OrderRows/getRows", {"orderFk": i}),
+                      ("Tickets/summary", {"id": i}), ("Tickets/filter", {"id": i}),
+                      ("Sales/filter", {"ticketFk": i}), ("Sales/filter", {"orderFk": i}),
+                  ]:
+                      get(s, path, params)
+
+              print("\nFin du sondage 2.")
+
+
+          if __name__ == "__main__":
+              main()
+          PYEOF
